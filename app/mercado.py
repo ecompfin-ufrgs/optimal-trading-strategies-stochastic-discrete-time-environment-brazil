@@ -107,9 +107,10 @@ class RendaVariavel:
         Sorteia n cenarios de retorno de uma normal com a media e a
         covariancia estimadas.
 
-        E o que alimenta o Monte Carlo da Etapa 1, a simulacao pra frente e os
-        graficos que refazem a otimizacao. Passando a mesma semente sai sempre
-        o mesmo resultado, que e o que o NF4 pede.
+        E o que alimenta o Monte Carlo da Etapa 1 e os graficos que refazem a
+        otimizacao. A simulacao pra frente nao sorteia daqui: ela reusa os
+        cenarios da Etapa 1. Passando a mesma semente sai sempre o mesmo
+        resultado, que e o que o NF4 pede.
         """
         rng = np.random.default_rng(seed)
         mu = self.media()
