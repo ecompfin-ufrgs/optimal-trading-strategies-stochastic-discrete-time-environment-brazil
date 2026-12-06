@@ -11,28 +11,46 @@ nao a variacao. O retorno bruto da carteira fica
 
 Quem chama estas funcoes faz a conversao antes: pega os retornos liquidos do
 mercado, soma 1 e corta em zero (a acao nao pode valer menos que nada). Isso
-acontece no app.agente, para achar a carteira, no app.principal, para a
-simulacao pra frente, e no app.graficos, nas figuras que refazem a otimizacao.
+acontece no app.agente, para achar a carteira, e no app.graficos, nas figuras
+que refazem a otimizacao. A simulacao pra frente, no app.principal, sorteia
+dos mesmos cenarios em que a carteira foi escolhida.
+
+O modelo so esta definido com R_p > 0 em todos os cenarios, porque e isso que
+mantem a riqueza positiva. As funcoes que usam o R_p levantam ValueError fora
+disso, em vez de corrigir o valor.
 """
 
 import numpy as np
 from scipy import optimize
 
-# piso do R_p, pra ele nunca ficar zero ou negativo dentro da potencia
-_TOL_FALENCIA = 1e-12
+# margens do R_p do pior cenario onde o brentq comeca a procurar a raiz (1 ativo so).
+# A busca comeca com o R_p a 1e-2 de zero e so chega mais perto se o G ainda nao
+# trocou de sinal. Para em 1e-12, que ainda fica bem acima do erro de
+# arredondamento na conta do R_p.
+_MARGENS_R_P = 10.0 ** -np.arange(2, 13)
 
-# intervalo onde o brentq comeca a procurar a raiz (caso de 1 ativo so).
-# Com dados mensais o alpha fica bem longe de 20; se o G nao trocar de sinal
-# dentro do intervalo, ele dobra ate 8 vezes.
-_INTERVALO_INICIAL = 20.0
-_MAX_EXPANSOES = 8
+
+def _retorno_carteira(alpha, excesso, rf):
+    """R_p = rf + alpha^T(R - rf*1) em cada cenario.
+
+    Com R_p <= 0 a riqueza do periodo seguinte nao seria positiva, e o modelo so
+    esta definido com riqueza positiva. Por isso levanta ValueError em vez de
+    seguir a conta com esse valor.
+    """
+    R_p = rf + excesso @ alpha
+    if R_p.min() <= 0.0:
+        raise ValueError(
+            f"R_p <= 0 em {int(np.sum(R_p <= 0.0))} cenario(s) com alpha = {alpha}: a riqueza "
+            "do periodo seguinte nao seria positiva, e o modelo so esta definido com riqueza positiva."
+        )
+    return R_p
 
 
 def funcao_foc(alpha, R, rf, gamma):
     """G(alpha) = E[(R - rf*1) / R_p^gamma], com R_p = rf + alpha^T(R - rf*1). Um valor por ativo. (F6)"""
     alpha = np.asarray(alpha, dtype=float)
     excesso = R - rf                                    # (n, N)
-    R_p = np.maximum(rf + excesso @ alpha, _TOL_FALENCIA)  # (n,)
+    R_p = _retorno_carteira(alpha, excesso, rf)          # (n,)
     pesos = R_p ** (-gamma)
     return (excesso.T @ pesos) / R.shape[0]
 
@@ -40,7 +58,7 @@ def funcao_foc(alpha, R, rf, gamma):
 def _objetivo_J(alpha, R, rf, gamma):
     """J(alpha) = E[u(R_p)]. E esta a funcao que o otimizador maximiza; a derivada dela e o G."""
     excesso = R - rf
-    R_p = np.maximum(rf + excesso @ alpha, _TOL_FALENCIA)
+    R_p = _retorno_carteira(alpha, excesso, rf)
     if np.isclose(gamma, 1.0):
         u = np.log(R_p)
     else:
@@ -56,11 +74,22 @@ def _foc_um_ativo(a, R, rf, gamma):
 def resolver_alpha_otimo(R, rf, gamma, tol=1e-10, maxiter=200, alpha0=None):
     """Acha o alpha que zera a condicao de primeira ordem, G()=0. (F6)
 
-    Como no projeto, o alpha pode ser qualquer numero: pode ficar negativo
-    (venda a descoberto) e pode passar de 1 (alavancagem), sem limite.
-    Com 2 ativos ou mais usa o SLSQP; com 1 ativo so usa o brentq.
+    Como no projeto, o alpha pode ficar negativo (venda a descoberto) e pode
+    passar de 1 (alavancagem). O unico limite e o da solvencia, R_p > 0 em
+    todos os cenarios, senao a riqueza do periodo seguinte nao seria positiva.
 
-    Quando nao existe solucao, os dois caminhos levantam RuntimeError.
+    Com 1 ativo so, esse limite e o intervalo aberto
+        -rf/(R_max - rf) < alpha < -rf/(R_min - rf),
+    que so depende do maior e do menor R da amostra. O G vai a +infinito na
+    ponta de baixo e a -infinito na de cima e e decrescente, entao a raiz
+    existe, e unica e fica dentro do intervalo. O brentq procura entre dois
+    pontos do intervalo em que o R_p do pior cenario ainda e positivo.
+
+    Com 2 ativos ou mais usa o SLSQP, que nao tem essa garantia: se ele passar
+    por uma carteira com R_p <= 0 em algum cenario, levanta RuntimeError.
+
+    Tambem levanta RuntimeError quando nao existe alpha* finito e quando a raiz
+    fica mais perto do limite do que a conta em ponto flutuante consegue separar.
     """
     R = np.asarray(R, dtype=float)
     N = R.shape[1]
@@ -68,11 +97,18 @@ def resolver_alpha_otimo(R, rf, gamma, tol=1e-10, maxiter=200, alpha0=None):
         alpha0 = np.full(N, 1.0 / N)
 
     if N >= 2:
-        res = optimize.minimize(
-            lambda a: -_objetivo_J(a, R, rf, gamma), np.asarray(alpha0, float),
-            jac=lambda a: -funcao_foc(a, R, rf, gamma),
-            method="SLSQP",
-            options={"ftol": tol, "maxiter": int(maxiter), "disp": False})
+        try:
+            res = optimize.minimize(
+                lambda a: -_objetivo_J(a, R, rf, gamma), np.asarray(alpha0, float),
+                jac=lambda a: -funcao_foc(a, R, rf, gamma),
+                method="SLSQP",
+                options={"ftol": tol, "maxiter": int(maxiter), "disp": False})
+            _retorno_carteira(res.x, R - rf, rf)  # confere tambem o ponto final
+        except ValueError as erro:
+            raise RuntimeError(
+                f"com {N} ativos o SLSQP passou por uma carteira com R_p <= 0 em algum "
+                "cenario; a busca restrita ao intervalo de solvencia so esta feita para 1 ativo."
+            ) from erro
         if not res.success:
             raise RuntimeError(
                 f"SLSQP nao convergiu em {N} ativos: {res.message} "
@@ -80,25 +116,37 @@ def resolver_alpha_otimo(R, rf, gamma, tol=1e-10, maxiter=200, alpha0=None):
             )
         return res.x.copy()
 
+    # 1 ativo so. Com alpha < 0 o primeiro R_p a chegar em zero e o do maior R;
+    # com alpha > 0, o do menor R.
+    R_min, R_max = float(R[:, 0].min()), float(R[:, 0].max())
+    if not R_min < rf < R_max:
+        raise RuntimeError(
+            f"nao existe alpha* finito: os cenarios de R vao de {R_min:.6f} a {R_max:.6f} "
+            f"e o rf e {rf:.6f}. A amostra precisa ter cenarios acima e abaixo de rf."
+        )
+    sem_troca = (f"do intervalo de solvencia, nem com o R_p do pior cenario a {_MARGENS_R_P[-1]:.0e} "
+                 "de zero: a raiz fica mais perto do limite do que a conta em ponto flutuante "
+                 "consegue separar. Costuma acontecer com gamma abaixo de 1 e retornos muito dispersos.")
     args = (R, rf, gamma)
-    lo = -_INTERVALO_INICIAL
-    hi = _INTERVALO_INICIAL
-    for _ in range(_MAX_EXPANSOES):
-        if _foc_um_ativo(lo, *args) > 0 > _foc_um_ativo(hi, *args):
-            return np.array([optimize.brentq(_foc_um_ativo, lo, hi, args=args, xtol=tol)])
-        lo *= 2.0
-        hi *= 2.0
-    raise RuntimeError(
-        f"FOC sem troca de sinal com alpha em [{lo / 2:.0f}, {hi / 2:.0f}]: nao existe "
-        "alpha* finito. Confira se a amostra de R tem cenarios acima e abaixo de rf."
-    )
+    for margem in _MARGENS_R_P:
+        lo = (margem - rf) / (R_max - rf)  # alpha em que o R_p do maior R vale a margem
+        if _foc_um_ativo(lo, *args) > 0:
+            break
+    else:
+        raise RuntimeError("G sem troca de sinal na ponta de baixo " + sem_troca)
+    for margem in _MARGENS_R_P:
+        hi = (margem - rf) / (R_min - rf)  # alpha em que o R_p do menor R vale a margem
+        if _foc_um_ativo(hi, *args) < 0:
+            break
+    else:
+        raise RuntimeError("G sem troca de sinal na ponta de cima " + sem_troca)
+    return np.array([optimize.brentq(_foc_um_ativo, lo, hi, args=args, xtol=tol)])
 
 
 def phi_chapeu(alpha, R, rf, gamma):
     """Phi_chapeu = E[R_p^(1-gamma)] da carteira otima (ou E[ln R_p] se gamma=1). (F7)"""
     alpha = np.asarray(alpha, dtype=float)
-    excesso = R - rf
-    R_p = np.maximum(rf + excesso @ alpha, _TOL_FALENCIA)
+    R_p = _retorno_carteira(alpha, R - rf, rf)
     if np.isclose(gamma, 1.0):
         return float(np.mean(np.log(R_p)))
     return float(np.mean(R_p ** (1.0 - gamma)))
@@ -172,6 +220,11 @@ def propagar_riqueza(w0, theta, alpha, R, rf):
     alpha (a carteira otima), R (os retornos brutos sorteados, um por periodo
     e por caminho) e rf (o fator livre de risco bruto).
 
+    Os retornos tem que vir dos cenarios em que o alpha foi escolhido (o
+    app.principal sorteia deles). Assim o R_p e positivo em todo periodo e a
+    riqueza tambem. Se algum R_p sair <= 0, levanta ValueError em vez de
+    seguir com riqueza negativa.
+
     Devolve um dicionario com W (riqueza), c (consumo) e S (poupanca), cada um
     com uma linha por caminho e uma coluna por periodo.
     """
@@ -186,7 +239,7 @@ def propagar_riqueza(w0, theta, alpha, R, rf):
     for t in range(T):
         c[:, t] = theta[t] * W[:, t]
         S[:, t] = W[:, t] - c[:, t]
-        R_p = rf + (R[:, t, :] - rf) @ alpha
+        R_p = _retorno_carteira(alpha, R[:, t, :] - rf, rf)
         W[:, t + 1] = S[:, t] * R_p
     # Condicao terminal: consome toda a riqueza (theta_T = 1).
     c[:, T] = theta[T] * W[:, T]
