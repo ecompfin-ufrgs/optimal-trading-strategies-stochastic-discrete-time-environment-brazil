@@ -9,6 +9,11 @@ se a base e real ou sintetica, a janela e o R_f) e com que parametros a
 rodada foi feita.
 
 Uso: python -m app --graficos (os parametros sao os da propria execucao).
+
+O portugues e o idioma padrao. Com idioma="en", o gerar() traduz so os textos
+das figuras: as contas sao as mesmas. Nessa versao nao ha rodape, as imagens
+saem em PNG a 300 dpi e tambem em PDF vetorial, e o destino padrao e figs_en/,
+nunca results/.
 """
 
 import os
@@ -21,6 +26,7 @@ import numpy as np
 from app import nucleo
 
 DESTINO_PADRAO = "results"
+DESTINO_EN = "figs_en"
 
 # os valores de gamma do grafico de sensibilidade. Cada ponto refaz a otimizacao.
 GRADE_GAMMA = (1.5, 2.0, 3.0, 5.0, 8.0, 10.0, 15.0, 20.0)
@@ -36,6 +42,64 @@ BETAS_ANUAIS = (0.86, 0.88, 0.90, 0.92, 0.94, 0.96, 0.98)
 PREMIOS_ANUAIS = (0.0, 0.02, 0.04, 0.06, 0.08)
 GAMMAS_CONSUMO = (0.5, 1.0, 2.0, 5.0)
 
+# os textos de cada figura (titulos, eixos e legendas), por idioma
+TEXTOS = {
+    "pt": {
+        "foc_titulo": "Condição de primeira ordem: G(α) = 0",
+        "gamma_x": "γ (aversão relativa ao risco)",
+        "gamma_titulo": "Sensibilidade da carteira ótima à aversão ao risco",
+        "mu_x": r"$\mu$ (retorno esperado, % a.a.)",
+        "mu_titulo": "Sensibilidade da carteira ótima ao retorno esperado",
+        "sigma_x": r"$\sigma$ (volatilidade, % a.a.)",
+        "sigma_titulo": "Sensibilidade da carteira ótima à volatilidade",
+        "theta_x": "t (períodos)",
+        "theta_y": r"$\theta_t$ (escala log)",
+        "theta_titulo": r"Fração de consumo $\theta_t$ (crescente até $\theta_T = 1$)",
+        "beta_x": r"$\beta$ (fator de desconto, ao ano)",
+        "beta_y": r"$\theta_0$ (fração consumida em t = 0)",
+        "beta_titulo": "Sensibilidade da fração de consumo ao fator de desconto",
+        "premio_x": "prêmio de risco (% ao ano)",
+        "premio_y": r"variação de $\theta_0$ desde o prêmio zero (%)",
+        "premio_titulo": "Efeito do prêmio de risco sobre a fração de consumo",
+        "riqueza_faixa": "P5-P95",
+        "riqueza_media": "média",
+        "riqueza_y": r"$W_t$ (escala log)",
+        "riqueza_titulo": "Trajetória da riqueza",
+        "riqueza_x": "t (períodos)",
+        "riqueza_largura_y": "P95-P5\n(% da média)",
+        "consumo_x": "ano",
+        "consumo_y": r"consumo (fração de $W_0$)",
+        "consumo_titulo": "Consumo agregado por ano",
+    },
+    "en": {
+        "foc_titulo": "First-order condition: G(α) = 0",
+        "gamma_x": "γ (relative risk aversion)",
+        "gamma_titulo": "Sensitivity of the optimal portfolio to risk aversion",
+        "mu_x": r"$\mu$ (expected return, % p.a.)",
+        "mu_titulo": "Sensitivity of the optimal portfolio to the expected return",
+        "sigma_x": r"$\sigma$ (volatility, % p.a.)",
+        "sigma_titulo": "Sensitivity of the optimal portfolio to volatility",
+        "theta_x": "t (trading days)",
+        "theta_y": r"$\theta_t$ (log scale)",
+        "theta_titulo": r"Consumption fraction $\theta_t$ (increasing to $\theta_T = 1$)",
+        "beta_x": r"$\beta$ (discount factor, per year)",
+        "beta_y": r"$\theta_0$ (fraction consumed at t = 0)",
+        "beta_titulo": "Sensitivity of the consumption fraction to the discount factor",
+        "premio_x": "risk premium (% per year)",
+        "premio_y": r"change in $\theta_0$ from zero premium (%)",
+        "premio_titulo": "Effect of the risk premium on the consumption fraction",
+        "riqueza_faixa": "P5–P95",
+        "riqueza_media": "mean",
+        "riqueza_y": r"$W_t$ (log scale)",
+        "riqueza_titulo": "Wealth path",
+        "riqueza_x": "t (trading days)",
+        "riqueza_largura_y": "P95–P5\n(% of mean)",
+        "consumo_x": "year",
+        "consumo_y": r"consumption (fraction of $W_0$)",
+        "consumo_titulo": "Consumption per year",
+    },
+}
+
 
 def _rodape(fig, texto: str) -> None:
     """Escreve as duas linhas de informacoes no rodape da figura."""
@@ -44,10 +108,18 @@ def _rodape(fig, texto: str) -> None:
     fig.subplots_adjust(bottom=0.26)
 
 
-def _salvar(fig, destino: str, nome: str, rodape: str) -> str:
-    _rodape(fig, rodape)
+def _salvar(fig, destino: str, nome: str, rodape: str, idioma: str = "pt") -> str:
     caminho = os.path.join(destino, nome)
-    fig.savefig(caminho, dpi=150, bbox_inches="tight")
+    if idioma == "pt":
+        _rodape(fig, rodape)
+        fig.savefig(caminho, dpi=150, bbox_inches="tight")
+    else:
+        # sem rodape, mas com o mesmo espaco embaixo, para que a area dos
+        # eixos tenha o mesmo tamanho da figura em portugues
+        fig.subplots_adjust(bottom=0.26)
+        with matplotlib.rc_context({"pdf.fonttype": 42}):
+            fig.savefig(caminho, dpi=300, bbox_inches="tight")
+            fig.savefig(os.path.splitext(caminho)[0] + ".pdf", bbox_inches="tight")
     plt.close(fig)
     return caminho
 
@@ -72,7 +144,7 @@ def montar_rodape(res: dict, cfg: dict, periodo: tuple[str, str], n_obs: int,
 
 
 def gerar(res: dict, mercado, rf: float, cfg: dict, rodape: str,
-          destino: str = DESTINO_PADRAO) -> list[str]:
+          destino: str = DESTINO_PADRAO, idioma: str = "pt") -> list[str]:
     """Faz as nove figuras e devolve os caminhos dos arquivos escritos.
 
     O res e o que o executar_pipeline devolveu. O mercado e o rf so sao
@@ -80,7 +152,17 @@ def gerar(res: dict, mercado, rf: float, cfg: dict, rodape: str,
     refazem a otimizacao e o do G(alpha) so reavalia a FOC. O consumo somado
     por ano ja vem pronto em res["consumo_por_ano"], entao a figura e a linha
     de comando leem o mesmo numero.
+
+    O idioma e "pt" (padrao) ou "en". Em "en" o rodape nao e escrito (o
+    argumento rodape e ignorado) e, se o destino for o padrao (results/), as
+    figuras vao para figs_en/, para que a versao em portugues nao seja
+    sobrescrita.
     """
+    if idioma not in TEXTOS:
+        raise ValueError(f"idioma deve ser um destes: {', '.join(TEXTOS)}; veio {idioma!r}.")
+    if idioma != "pt" and destino == DESTINO_PADRAO:
+        destino = DESTINO_EN
+    txt = TEXTOS[idioma]
     os.makedirs(destino, exist_ok=True)
     g = float(cfg["gamma"])
     Rf = 1.0 + rf
@@ -91,28 +173,30 @@ def gerar(res: dict, mercado, rf: float, cfg: dict, rodape: str,
     r = mercado.amostrar(cfg["n_scenarios"], seed=cfg["seed"])
     R = np.maximum(1.0 + r, 0.0)
 
-    # 1. G(alpha) contra alpha, marcando onde cruza o zero
+    # 1. G(alpha) contra alpha, marcando onde cruza o zero. A faixa fica
+    # estreita em volta de alpha*: com +-1 a raiz, perto de zero, nao se via.
     a_star = float(res["alpha_star"][0])
-    grade = np.linspace(a_star - 1.0, a_star + 1.0, 60)
+    grade = np.linspace(a_star - 0.1, a_star + 0.1, 61)
     G = [nucleo.funcao_foc(np.array([a]), R, Rf, g)[0] for a in grade]
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.axhline(0, color="0.7", lw=0.8)
+    ax.axvline(a_star, color="C3", lw=0.8, ls=":")
     ax.plot(grade, G, color="C0")
     ax.plot([a_star], [0], "o", color="C3", zorder=5,
             label=f"α* = {a_star:.4f}")
     ax.set_xlabel("α"); ax.set_ylabel("G(α)")
-    ax.set_title("Condição de primeira ordem: G(α) = 0")
+    ax.set_title(txt["foc_titulo"])
     ax.legend()
-    escritos.append(_salvar(fig, destino, "foc_G_de_alpha.png", rodape))
+    escritos.append(_salvar(fig, destino, "foc_G_de_alpha.png", rodape, idioma))
 
     # 2. alpha contra gamma
     alphas = [nucleo.resolver_alpha_otimo(R, Rf, gi)[0] for gi in GRADE_GAMMA]
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.plot(GRADE_GAMMA, alphas, "o-", color="C0")
     ax.axvline(g, color="0.7", ls="--", lw=0.8)
-    ax.set_xlabel("γ (aversão relativa ao risco)"); ax.set_ylabel("α*")
-    ax.set_title("Sensibilidade da carteira ótima à aversão ao risco")
-    escritos.append(_salvar(fig, destino, "alpha_vs_gamma.png", rodape))
+    ax.set_xlabel(txt["gamma_x"]); ax.set_ylabel("α*")
+    ax.set_title(txt["gamma_titulo"])
+    escritos.append(_salvar(fig, destino, "alpha_vs_gamma.png", rodape, idioma))
 
     # 3. alpha contra mu
     mu = float(res["mu_hat"][0])
@@ -125,9 +209,9 @@ def gerar(res: dict, mercado, rf: float, cfg: dict, rodape: str,
     ax.axhline(0, color="0.7", lw=0.8)
     ax.plot(100 * medias, alphas_mu, "o-", color="C0")
     ax.axvline(100 * mu_anual, color="0.7", ls="--", lw=0.8)
-    ax.set_xlabel(r"$\mu$ (retorno esperado, % a.a.)"); ax.set_ylabel(r"$\alpha^*$")
-    ax.set_title("Sensibilidade da carteira ótima ao retorno esperado")
-    escritos.append(_salvar(fig, destino, "alpha_vs_mu.png", rodape))
+    ax.set_xlabel(txt["mu_x"]); ax.set_ylabel(r"$\alpha^*$")
+    ax.set_title(txt["mu_titulo"])
+    escritos.append(_salvar(fig, destino, "alpha_vs_mu.png", rodape, idioma))
 
     # 4. alpha contra sigma
     media_r = r.mean(axis=0)
@@ -138,18 +222,18 @@ def gerar(res: dict, mercado, rf: float, cfg: dict, rodape: str,
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.plot(100 * sigma_anual * np.array(ESCALAS_SIGMA), alphas_sigma, "o-", color="C0")
     ax.axvline(100 * sigma_anual, color="0.7", ls="--", lw=0.8)
-    ax.set_xlabel(r"$\sigma$ (volatilidade, % a.a.)"); ax.set_ylabel(r"$\alpha^*$")
-    ax.set_title("Sensibilidade da carteira ótima à volatilidade")
-    escritos.append(_salvar(fig, destino, "alpha_vs_sigma.png", rodape))
+    ax.set_xlabel(txt["sigma_x"]); ax.set_ylabel(r"$\alpha^*$")
+    ax.set_title(txt["sigma_titulo"])
+    escritos.append(_salvar(fig, destino, "alpha_vs_sigma.png", rodape, idioma))
 
     # 5. as fracoes de consumo ao longo do tempo (F13)
     theta = res["theta"]
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.plot(np.arange(len(theta)), theta, color="C0")
     ax.set_yscale("log")
-    ax.set_xlabel("t (períodos)"); ax.set_ylabel(r"$\theta_t$ (escala log)")
-    ax.set_title(r"Fração de consumo $\theta_t$ (crescente até $\theta_T = 1$)")
-    escritos.append(_salvar(fig, destino, "theta_t.png", rodape))
+    ax.set_xlabel(txt["theta_x"]); ax.set_ylabel(txt["theta_y"])
+    ax.set_title(txt["theta_titulo"])
+    escritos.append(_salvar(fig, destino, "theta_t.png", rodape, idioma))
 
     # 6. theta_0 contra beta.
     theta_0 = [nucleo.fracoes_consumo(
@@ -158,10 +242,10 @@ def gerar(res: dict, mercado, rf: float, cfg: dict, rodape: str,
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.plot(BETAS_ANUAIS, theta_0, "o-", color="C0")
     ax.axvline(res["beta"] ** ppa, color="0.7", ls="--", lw=0.8)
-    ax.set_xlabel(r"$\beta$ (fator de desconto, ao ano)")
-    ax.set_ylabel(r"$\theta_0$ (fração consumida em t = 0)")
-    ax.set_title("Sensibilidade da fração de consumo ao fator de desconto")
-    escritos.append(_salvar(fig, destino, "theta_vs_beta.png", rodape))
+    ax.set_xlabel(txt["beta_x"])
+    ax.set_ylabel(txt["beta_y"])
+    ax.set_title(txt["beta_titulo"])
+    escritos.append(_salvar(fig, destino, "theta_vs_beta.png", rodape, idioma))
 
     # 7. theta_0 contra o premio de risco, uma curva por gamma.
     rf_anual = (1.0 + rf) ** ppa - 1.0
@@ -177,11 +261,11 @@ def gerar(res: dict, mercado, rf: float, cfg: dict, rodape: str,
             theta_p.append(nucleo.fracoes_consumo(A_p, gi)[0])
         ax.plot(100 * np.array(PREMIOS_ANUAIS), 100 * (np.array(theta_p) / theta_p[0] - 1.0),
                 "o-", label=rf"$\gamma$ = {gi:g}")
-    ax.set_xlabel("prêmio de risco (p.p. ao ano)")
-    ax.set_ylabel(r"variação de $\theta_0$ desde o prêmio zero (%)", fontsize=9)
-    ax.set_title("Efeito do prêmio de risco sobre a fração de consumo")
+    ax.set_xlabel(txt["premio_x"])
+    ax.set_ylabel(txt["premio_y"], fontsize=9)
+    ax.set_title(txt["premio_titulo"])
     ax.legend()
-    escritos.append(_salvar(fig, destino, "theta_vs_premio.png", rodape))
+    escritos.append(_salvar(fig, destino, "theta_vs_premio.png", rodape, idioma))
 
     # 8. a riqueza com a faixa entre os percentis 5 e 95
     t = np.arange(T + 1)
@@ -189,25 +273,25 @@ def gerar(res: dict, mercado, rf: float, cfg: dict, rodape: str,
                       res["trajetoria_W_p95"])
     fig, (ax, ax2) = plt.subplots(2, 1, figsize=(7, 5.4), sharex=True,
                                   gridspec_kw={"height_ratios": [3, 1]})
-    ax.fill_between(t, p5, p95, color="C0", alpha=0.3, label="P5-P95")
-    ax.plot(t, media, color="C0", label="média")
+    ax.fill_between(t, p5, p95, color="C0", alpha=0.3, label=txt["riqueza_faixa"])
+    ax.plot(t, media, color="C0", label=txt["riqueza_media"])
     ax.set_yscale("log")
-    ax.set_ylabel(r"$W_t$ (escala log)")
-    ax.set_title("Trajetória da riqueza")
+    ax.set_ylabel(txt["riqueza_y"])
+    ax.set_title(txt["riqueza_titulo"])
     ax.legend()
 
     largura = 100.0 * (p95 - p5) / np.where(media > 0, media, np.nan)
     ax2.plot(t, largura, color="C7")
-    ax2.set_xlabel("t (períodos)")
-    ax2.set_ylabel("P95-P5\n(% da média)", fontsize=8)
-    escritos.append(_salvar(fig, destino, "riqueza_W_t.png", rodape))
+    ax2.set_xlabel(txt["riqueza_x"])
+    ax2.set_ylabel(txt["riqueza_largura_y"], fontsize=8)
+    escritos.append(_salvar(fig, destino, "riqueza_W_t.png", rodape, idioma))
 
     # 9. consumo somado por ano (sem o c_T, que e a liquidacao terminal)
     por_ano = res["consumo_por_ano"]
     fig, ax = plt.subplots(figsize=(7, 4))
     ax.bar(np.arange(1, len(por_ano) + 1), por_ano, color="C1")
-    ax.set_xlabel("ano"); ax.set_ylabel(r"consumo (fração de $W_0$)")
-    ax.set_title("Consumo agregado por ano")
-    escritos.append(_salvar(fig, destino, "consumo_por_ano.png", rodape))
+    ax.set_xlabel(txt["consumo_x"]); ax.set_ylabel(txt["consumo_y"])
+    ax.set_title(txt["consumo_titulo"])
+    escritos.append(_salvar(fig, destino, "consumo_por_ano.png", rodape, idioma))
 
     return escritos
