@@ -1,5 +1,16 @@
 # Bibliotecas usadas no projeto (modelo de Samuelson, 1969).
 #
+# As versoes estao presas de proposito. Um dos requisitos do trabalho (o NF4)
+# e que a mesma semente com os mesmos dados sempre de o mesmo resultado, e isso
+# so vale se todo mundo rodar com as mesmas versoes. Essa lista aqui e o
+# ambiente onde os 20 notebooks de teste passam (Python 3.12.4).
+#
+# O cuidado maior e com o numpy. O quantecon usa o numba por baixo, e o numba
+# demora um tempo pra acompanhar as versoes novas do numpy. Um
+# "pip install numpy" solto instala uma versao nova demais e o numba e o scipy
+# param de carregar, com o erro "numpy.core.multiarray failed to import".
+# Da pra perder bastante tempo procurando o motivo, entao melhor nao mexer
+# nesses numeros sem rodar os testes de novo depois.
 
 numpy==2.2.6
 pandas==2.2.3
@@ -15,3 +26,7 @@ matplotlib==3.10.1
 # usado no notebook 20, nas estatisticas e na figura dos dados do artigo;
 # o app/ nao usa
 statsmodels==0.14.4
+
+# pra rodar os notebooks de teste pela linha de comando
+nbconvert==7.16.6
+ipykernel==6.29.5
