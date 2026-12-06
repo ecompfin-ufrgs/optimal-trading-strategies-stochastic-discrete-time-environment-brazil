@@ -1,8 +1,5 @@
 # Documento de requisitos do sistema
 
-<!-- Aqui você vai descrever o problema de pesquisa, que é o que você vai fazer, especificando isto em requisitos funcionais,
-isto é, grandezas que você quer quer o software calcule.-->
-
 ## Requisitos funcionais
 - Requisito F1 - ler as séries históricas de Ibovespa (^BVSP) e CDI e gravá-las/lê-las num banco SQLite
 - Requisito F2 - calibrar o modelo (Etapa 0): estimar dos retornos históricos os parâmetros do mercado (mu_chapeu, Sigma_chapeu, R_f) e receber as primitivas do investidor (gamma, beta, T, W_0), que são informadas e não estimadas
