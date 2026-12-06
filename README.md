@@ -56,11 +56,11 @@ theta_0 (pregao)      : 0.001024
 theta_T (terminal)    : 1.0000
 Consumo por ano (frac. de W_0), horizonte de 5 anos:
    ano 1: 0.2602
-   ano 2: 0.2646
-   ano 3: 0.2691
+   ano 2: 0.2645
+   ano 3: 0.2690
    ano 4: 0.2736
-   ano 5: 0.2783
-E[W_T] (T=1260)       : 0.001113  [P5=0.001074, P95=0.001155]
+   ano 5: 0.2782
+E[W_T] (T=1260)       : 0.001113  [P5=0.001074, P95=0.001154]
 ```
 
 Consumption is reported as a sum per year. With daily data each consumption fraction is around 0.001 per trading day, and printing 1,260 numbers of that size would not say much. Summing within each year gives the fraction of W0 consumed in that year, which is the number usually reported.
