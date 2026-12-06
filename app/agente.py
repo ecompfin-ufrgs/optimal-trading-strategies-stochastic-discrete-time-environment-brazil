@@ -8,7 +8,7 @@ conduz a decisao dele, deixando as contas por conta do app.nucleo
 A decisao acontece nesta ordem:
   1. sorteia cenarios de retorno do mercado (liquidos);
   2. converte pra fator bruto e corta em zero;
-  3. acha a carteira otima e guarda o alpha e o phi;
+  3. acha a carteira otima e guarda o alpha, o phi e os cenarios;
   4. usa a recorrencia A_t pra chegar nas fracoes de consumo.
 """
 
@@ -37,6 +37,7 @@ class Investidor:
         self._alpha_star: np.ndarray | None = None
         self._phi_hat: float | None = None
         self._A: np.ndarray | None = None
+        self._cenarios: np.ndarray | None = None
 
     # utilidade CRRA (F5)
     def utilidade(self, c):
@@ -58,7 +59,9 @@ class Investidor:
         """Carteira otima, resolvendo G(alpha)=0. (F6)
 
         Sorteia os cenarios do mercado (que vem liquidos) e converte pra fator
-        bruto. O alpha e sempre livre, pode ser negativo e pode passar de 1.
+        bruto. O alpha e sempre livre, pode ser negativo e pode passar de 1;
+        o limite e so o da solvencia, R_p > 0 em todos os cenarios. Os
+        cenarios ficam guardados porque a simulacao pra frente sorteia deles.
 
         O n_scenarios padrao e o da base mensal (200 mil) e serve pra uso
         direto num notebook; pela esteira quem escolhe o numero e o
@@ -76,6 +79,7 @@ class Investidor:
                                             maxiter=maxiter, alpha0=alpha0)
         self._alpha_star = alpha
         self._phi_hat = nucleo.phi_chapeu(alpha, R, rf_bruto, self.gamma)
+        self._cenarios = R
         return alpha
 
     def fracoes_consumo(self) -> np.ndarray:
@@ -108,3 +112,12 @@ class Investidor:
         Ficam guardados porque a funcao valor (F11) precisa deles depois.
         """
         return self._A
+
+    @property
+    def cenarios(self) -> np.ndarray | None:
+        """Os cenarios de R (fator bruto) da ultima carteira_otima, ou None.
+
+        A simulacao pra frente sorteia deles, e nao da normal de novo: o alpha*
+        tem R_p > 0 em todos eles, entao a riqueza fica positiva em todo caminho.
+        """
+        return self._cenarios
