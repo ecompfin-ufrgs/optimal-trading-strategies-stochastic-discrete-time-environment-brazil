@@ -9,8 +9,8 @@ devolve o resultado pronto, com a carteira otima, o consumo e as trajetorias.
 Ficou assim para que desse para ligar outra interface depois sem mexer nos
 modulos de calculo. As contas do modelo ficam nos outros modulos; aqui ficam
 so a ligacao entre as etapas e o que vai em volta dela: passar o beta e o
-CDI pro periodo, cortar os retornos em zero e resumir a simulacao (medias,
-percentis e o consumo por ano).
+CDI pro periodo, sortear os retornos da simulacao entre os cenarios da
+Etapa 1 e resumir a simulacao (medias, percentis e o consumo por ano).
 """
 
 import numpy as np
@@ -128,12 +128,15 @@ def executar_pipeline(config: dict) -> dict:
     alpha = inv.carteira_otima(mercado, rf, n_scenarios=n_scenarios, seed=seed)
     theta = inv.fracoes_consumo()
 
-    # simulacao pra frente (Etapas 5 e 6)
-    T, N = inv.horizonte, len(ativos)
+    # simulacao pra frente (Etapas 5 e 6). O retorno de cada periodo e sorteado,
+    # com reposicao, entre os cenarios da Etapa 1: o alpha* tem R_p > 0 em todos
+    # eles, entao a riqueza fica positiva em todo caminho. Um sorteio novo da
+    # normal poderia trazer um retorno fora da faixa dos cenarios e deixar o R_p
+    # negativo numa carteira alavancada ou vendida.
+    T = inv.horizonte
     n_paths = cfg.get("n_paths", 5_000)
-    r_paths = mercado.amostrar(n_paths * T, seed=seed + 1)
-    R_paths = np.maximum(1.0 + r_paths.reshape(n_paths, T, N), 0.0)
-    sim = nucleo.propagar_riqueza(inv.w0, theta, alpha, R_paths, 1.0 + rf)
+    sorteio = np.random.default_rng(seed + 1).integers(0, inv.cenarios.shape[0], size=(n_paths, T))
+    sim = nucleo.propagar_riqueza(inv.w0, theta, alpha, inv.cenarios[sorteio], 1.0 + rf)
 
     # o que a esteira devolve
     W_T = sim["W"][:, -1]
